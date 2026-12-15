@@ -4,10 +4,9 @@
 target/
 out/
 
-# 本地配置与口令（绝不提交）
+# 本地配置与口令（绝不提交）；示例文件 db.local.properties.example 要进仓库
 src/main/resources/db.local.properties
 *.local
-*.local.*
 *.log
 *.tmp
 ~$*
