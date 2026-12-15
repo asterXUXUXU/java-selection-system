@@ -1,0 +1,14 @@
+# IDE / 构建产物
+.idea/
+*.iml
+target/
+out/
+
+# 本地配置与口令（绝不提交）
+src/main/resources/db.local.properties
+*.local
+*.local.*
+*.log
+*.tmp
+~$*
+.DS_Store
