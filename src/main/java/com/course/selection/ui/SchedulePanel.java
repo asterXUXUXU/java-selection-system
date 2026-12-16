@@ -77,7 +77,7 @@ public class SchedulePanel extends JPanel {
             }
             UiTheme.fill(model, rows);
             if (teacherFilter != null) {
-                footer.setText("共 " + rows.size() + " 条我的排课（只读；排课由管理员维护）");
+                footer.setText("共 " + rows.size() + " 条我的排课（只读；新增排课请到「排课申请」提交，由管理员审批）");
             } else {
                 footer.setText("共 " + rows.size() + " 条排课 · 同一教室 / 同一课程 / 同一教师在同一时间段只能有一条（数据库三条唯一约束）");
             }

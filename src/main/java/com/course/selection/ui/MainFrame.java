@@ -46,6 +46,8 @@ public class MainFrame extends JFrame {
         // 六个模块 = 登录（已进入）+ 下面 5 个页面；按角色决定可见模块
         addModule(sidebar, content, cards, "基础数据管理", new BaseDataPanel(), user.isAdmin());
         addModule(sidebar, content, cards, "排课管理", new SchedulePanel(user), user.isAdmin() || user.isTeacher());
+        // 排课申请：教师提交申请（冲突时系统推荐可用时段），管理员审批通过后生成正式排课
+        addModule(sidebar, content, cards, "排课申请", new ScheduleRequestPanel(user), user.isAdmin() || user.isTeacher());
         // 选课/退课/候补是学生的操作：教师不显示该模块（管理员可代任何学生操作，便于演示与排错）
         addModule(sidebar, content, cards, "选课与候补", new EnrollPanel(user), user.isAdmin() || user.isStudent());
         addModule(sidebar, content, cards, "课表与成绩", new GradePanel(user), true);

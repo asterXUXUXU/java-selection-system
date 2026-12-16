@@ -229,6 +229,7 @@ CREATE TABLE course_stats (
 -- 口令以 SHA-256 十六进制保存，Java 端同样计算后比对
 -- ============================================================
 DROP TABLE IF EXISTS app_user;
+DROP TABLE IF EXISTS schedule_request;
 CREATE TABLE app_user (
   user_id         INT          NOT NULL AUTO_INCREMENT COMMENT '账号编号',
   username        VARCHAR(30)  NOT NULL                COMMENT '登录名',
@@ -240,6 +241,33 @@ CREATE TABLE app_user (
   UNIQUE KEY uk_app_user_username (username),
   CONSTRAINT chk_app_user_role CHECK (role IN ('ADMIN', 'TEACHER', 'STUDENT'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='应用账号（登录与角色）';
+
+-- ============================================================
+-- 应用支撑表：排课申请单（教师申请 → 管理员审批 → 生成正式排课）
+-- 不属于 11 张业务表；审批通过后写入 schedule，冲突仍由 schedule
+-- 的三条唯一约束兜底。
+-- ============================================================
+CREATE TABLE schedule_request (
+  req_id      INT          NOT NULL AUTO_INCREMENT COMMENT '申请编号',
+  course_id   INT          NOT NULL                COMMENT '申请排课的课程',
+  teacher_id  INT          NOT NULL                COMMENT '申请教师（= 课程主讲教师）',
+  room_id     INT          NOT NULL                COMMENT '期望教室',
+  slot_id     INT          NOT NULL                COMMENT '期望时间段',
+  reason      VARCHAR(200) NULL                    COMMENT '申请说明',
+  status      VARCHAR(10)  NOT NULL DEFAULT 'pending' COMMENT 'pending=待审批 approved=已通过 rejected=已驳回',
+  created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '申请时间',
+  reviewed_by VARCHAR(30)  NULL                    COMMENT '审批人账号',
+  review_note VARCHAR(200) NULL                    COMMENT '审批意见',
+  reviewed_at DATETIME     NULL                    COMMENT '审批时间',
+  PRIMARY KEY (req_id),
+  KEY idx_req_status (status),
+  KEY idx_req_teacher (teacher_id, status),
+  CONSTRAINT fk_req_course  FOREIGN KEY (course_id)  REFERENCES course (course_id),
+  CONSTRAINT fk_req_teacher FOREIGN KEY (teacher_id) REFERENCES teacher (teacher_id),
+  CONSTRAINT fk_req_room    FOREIGN KEY (room_id)    REFERENCES classroom (room_id),
+  CONSTRAINT fk_req_slot    FOREIGN KEY (slot_id)    REFERENCES timeslot (slot_id),
+  CONSTRAINT chk_req_status CHECK (status IN ('pending', 'approved', 'rejected'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='排课申请单';
 
 INSERT INTO app_user (username, password_sha256, role, ref_id, display_name) VALUES
   ('admin',   '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9',   'ADMIN',   NULL,       '系统管理员'),
@@ -273,6 +301,7 @@ DELIMITER ;
 -- 轻量演示数据（固定内容，不含随机数）
 -- ============================================================
 SET FOREIGN_KEY_CHECKS = 0;
+TRUNCATE TABLE schedule_request;
 TRUNCATE TABLE waitlist; TRUNCATE TABLE prerequisite; TRUNCATE TABLE enrollment;
 TRUNCATE TABLE schedule; TRUNCATE TABLE course_stats; TRUNCATE TABLE course;
 TRUNCATE TABLE timeslot; TRUNCATE TABLE classroom; TRUNCATE TABLE teacher;
@@ -371,6 +400,10 @@ INSERT INTO waitlist (student_id, course_id, join_time, priority) VALUES
   ('2025000004', 1, '2026-09-02 08:00:00', 1),
   ('2025000005', 1, '2026-09-02 08:05:00', 1),
   ('2025000008', 6, '2026-09-02 08:10:00', 1);
+
+-- 排课申请演示数据：张伟申请给数据库原理加一个周四班次（时段 5 空闲，待管理员审批）
+INSERT INTO schedule_request (course_id, teacher_id, room_id, slot_id, reason, status, created_at) VALUES
+  (1, 1, 1, 5, '申请新增周四班次，方便重修学生选课', 'pending', '2026-09-03 10:00:00');
 
 -- 统计计数由明细一次性汇总（运行期由存储过程在同一事务内维护）
 UPDATE course_stats cs

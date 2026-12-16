@@ -3,6 +3,7 @@ package com.course.selection.tools;
 import com.course.selection.dao.EnrollDao;
 import com.course.selection.dao.GradeDao;
 import com.course.selection.dao.ScheduleDao;
+import com.course.selection.dao.ScheduleRequestDao;
 import com.course.selection.dao.StatsDao;
 import com.course.selection.db.DBUtil;
 import com.course.selection.db.Db;
@@ -64,6 +65,32 @@ public class SmokeTest {
         check("排课-无冲突新增成功（9 条）", count("SELECT COUNT(*) FROM schedule") == 9);
         Db.update("DELETE FROM schedule WHERE course_id = 3 AND room_id = 3 AND slot_id = 1");
         check("排课-删除后恢复 8 条", count("SELECT COUNT(*) FROM schedule") == 8);
+
+        // ---------- 3.5 排课申请（教师申请 → 冲突检测/可用时段推荐 → 管理员审批） ----------
+        check("排课申请-演示数据 1 条待审批", ScheduleRequestDao.listRequests(null, "pending").size() == 1);
+        String conflictMsg = ScheduleRequestDao.findConflict(1, 1, 1, 1);
+        check("排课申请-冲突检测命中教室时间冲突", conflictMsg != null && conflictMsg.contains("教室时间冲突"));
+        check("排课申请-空闲时段检测为无冲突", ScheduleRequestDao.findConflict(1, 1, 1, 5) == null);
+        check("排课申请-可用时段推荐非空", !ScheduleRequestDao.suggestFree(1, 1, 5).isEmpty());
+        ScheduleRequestDao.apply(1, 1, 1, 5, "自检：新增周四班次");
+        check("排课申请-提交成功待审批 2 条", ScheduleRequestDao.listRequests(null, "pending").size() == 2);
+        ScheduleRequestDao.approve(1, "admin");
+        check("排课申请-审批通过生成正式排课（9 条）", count("SELECT COUNT(*) FROM schedule") == 9
+                && count("SELECT COUNT(*) FROM schedule_request WHERE req_id = 1 AND status = 'approved'") == 1);
+        expectDbError("排课申请-重复审批被拒", () -> ScheduleRequestDao.approve(1, "admin"), "已处理");
+        ScheduleRequestDao.apply(1, 1, 1, 2, "自检：冲突审批用例");
+        int pendingReqId = (int) count("SELECT MAX(req_id) FROM schedule_request");
+        expectDbError("排课申请-审批时冲突被唯一约束拒绝",
+                () -> ScheduleRequestDao.approve(pendingReqId, "admin"), "冲突");
+        check("排课申请-审批失败后保持 pending",
+                count("SELECT COUNT(*) FROM schedule_request WHERE req_id = " + pendingReqId + " AND status = 'pending'") == 1);
+        ScheduleRequestDao.reject(pendingReqId, "admin", "时段冲突");
+        check("排课申请-驳回写入意见", count("SELECT COUNT(*) FROM schedule_request WHERE req_id = " + pendingReqId
+                + " AND status = 'rejected' AND review_note = '时段冲突'") == 1);
+        Db.update("DELETE FROM schedule_request WHERE req_id = " + pendingReqId);
+        Db.update("DELETE FROM schedule WHERE course_id = 1 AND slot_id = 5");
+        Db.update("UPDATE schedule_request SET status='pending', reviewed_by=NULL, review_note=NULL, reviewed_at=NULL WHERE req_id=1");
+        check("排课申请-清理后恢复 8 条排课", count("SELECT COUNT(*) FROM schedule") == 8);
 
         // ---------- 4. 选课 / 退课 / 候补（存储过程） ----------
         expectDbError("选课-已选过", () -> EnrollDao.enroll("2025000001", 3), "已选过");
