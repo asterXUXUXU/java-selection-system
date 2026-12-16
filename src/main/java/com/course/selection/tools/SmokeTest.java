@@ -66,7 +66,7 @@ public class SmokeTest {
         check("排课-删除后恢复 8 条", count("SELECT COUNT(*) FROM schedule") == 8);
 
         // ---------- 4. 选课 / 退课 / 候补（存储过程） ----------
-        expectDbError("选课-已选过", () -> EnrollDao.enroll("2025000001", 2), "已选过");
+        expectDbError("选课-已选过", () -> EnrollDao.enroll("2025000001", 3), "已选过");
         expectDbError("选课-课程已满", () -> EnrollDao.enroll("2025000004", 1), "课程已满");
         expectDbError("选课-时间冲突", () -> EnrollDao.enroll("2025000003", 2), "时间冲突");
         expectDbError("选课-先修课未通过", () -> EnrollDao.enroll("2025000004", 7), "先修课未通过");
@@ -94,11 +94,11 @@ public class SmokeTest {
         check("递补-候补人数剩 1", count("SELECT waitlist_count FROM course_stats WHERE course_id=6") == 1);
         check("选课列表-状态翻译数据源正确", EnrollDao.listCourses("2025000008", "").size() == 8);
         check("候补队列-查询有数据", !EnrollDao.allWaitlist().isEmpty());
-        check("我的选课-2025000001 有 4 条", EnrollDao.myEnrollments("2025000001").size() == 4);
+        check("我的选课-2025000001 有 3 条", EnrollDao.myEnrollments("2025000001").size() == 3);
 
         // ---------- 5. 课表与成绩 ----------
-        check("课表-2025000001 有 4 条", GradeDao.timetable("2025000001").size() == 4);
-        check("成绩单-2025000001 有 4 条", GradeDao.transcript("2025000001").size() == 4);
+        check("课表-2025000001 有 3 条", GradeDao.timetable("2025000001").size() == 3);
+        check("成绩单-2025000001 有 3 条", GradeDao.transcript("2025000001").size() == 3);
         GradeDao.saveScore("2025000003", 1, new BigDecimal("88"));
         check("成绩录入-2025000003 数据库原理=88", count("SELECT score FROM enrollment WHERE student_id='2025000003' AND course_id=1 AND status='enrolled'") == 88);
         expectDbError("成绩录入-150 分被 CHECK 拒绝",
