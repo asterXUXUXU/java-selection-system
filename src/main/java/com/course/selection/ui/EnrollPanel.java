@@ -78,9 +78,9 @@ public class EnrollPanel extends JPanel {
         row1.add(searchBtn);
 
         JPanel row2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        JButton enrollBtn = UiTheme.primaryButton("选课（sp_enroll）");
-        JButton dropBtn = new JButton("退课（sp_drop）");
-        JButton waitBtn = new JButton("加入候补（sp_waitlist）");
+        JButton enrollBtn = UiTheme.primaryButton("选 课");
+        JButton dropBtn = new JButton("退 课");
+        JButton waitBtn = new JButton("加入候补");
         enrollBtn.addActionListener(e -> doEnroll());
         dropBtn.addActionListener(e -> doDrop());
         waitBtn.addActionListener(e -> doWaitlist());
@@ -124,9 +124,9 @@ public class EnrollPanel extends JPanel {
             UiTheme.fill(courseModel, courses);
             UiTheme.fill(myModel, EnrollDao.myEnrollments(sid));
             UiTheme.fill(waitModel, EnrollDao.allWaitlist());
-            statusLabel.setText("课程 " + courses.size() + " 门 · 选课/退课/候补均由数据库存储过程完成，Java 不判断规则");
-        } catch (SQLException e) {
-            showError(DBUtil.friendlyMessage(e));
+            statusLabel.setText("课程 " + courses.size() + " 门 · 先在上表选中一门课，再点选课/退课/加入候补");
+        } catch (Exception e) {
+            showError(msgOf(e));
         }
     }
 
@@ -164,8 +164,8 @@ public class EnrollPanel extends JPanel {
             EnrollDao.enroll(studentField.getText().trim(), courseId);
             refresh();
             showOk("选课成功：" + selectedCourseName());
-        } catch (SQLException e) {
-            showError(DBUtil.friendlyMessage(e));
+        } catch (Exception e) {
+            showError(msgOf(e));
         }
     }
 
@@ -180,8 +180,8 @@ public class EnrollPanel extends JPanel {
             EnrollDao.drop(studentField.getText().trim(), courseId);
             refresh();
             showOk("退课成功：" + selectedCourseName() + "（如有候补，队首已自动递补）");
-        } catch (SQLException e) {
-            showError(DBUtil.friendlyMessage(e));
+        } catch (Exception e) {
+            showError(msgOf(e));
         }
     }
 
@@ -197,9 +197,16 @@ public class EnrollPanel extends JPanel {
             EnrollDao.waitlist(studentField.getText().trim(), courseId, priority);
             refresh();
             showOk("已加入候补：" + selectedCourseName());
-        } catch (SQLException e) {
-            showError(DBUtil.friendlyMessage(e));
+        } catch (Exception e) {
+            showError(msgOf(e));
         }
+    }
+
+    /** 把 SQL 异常翻译成中文；其它运行时异常也弹出来，避免点了按钮毫无反应 */
+    private static String msgOf(Exception e) {
+        if (e instanceof SQLException se) return DBUtil.friendlyMessage(se);
+        String m = e.getMessage();
+        return "系统异常：" + (m == null ? e.getClass().getSimpleName() : m);
     }
 
     private void showOk(String msg) {

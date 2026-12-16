@@ -70,8 +70,12 @@ public final class DBUtil {
                 }
                 return "数据不满足检查约束：" + msg;
             case 1451:
+            case 1217:
+                // 1217：低权限账号（未授 REFERENCES）触发外键时的错误码，含义同 1451
                 return "存在关联数据，不能删除（外键约束）";
             case 1452:
+            case 1216:
+                // 1216：低权限账号触发外键时的错误码，含义同 1452
                 return "引用的数据不存在（外键约束）：请检查编号是否填写正确";
             case 1045:
                 return "数据库账号或口令错误，请检查 db.local.properties";
