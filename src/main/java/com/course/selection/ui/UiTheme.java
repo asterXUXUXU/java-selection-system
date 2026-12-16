@@ -1,0 +1,119 @@
+package com.course.selection.ui;
+
+import javax.swing.JButton;
+import javax.swing.JOptionPane;
+import javax.swing.JTable;
+import javax.swing.ListSelectionModel;
+import javax.swing.UIManager;
+import javax.swing.table.DefaultTableModel;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Font;
+import java.sql.Time;
+import java.sql.Timestamp;
+import java.util.List;
+
+/** 统一的字体、颜色、表格模型与提示框，保证六个模块界面风格一致 */
+public final class UiTheme {
+    public static final Color PRIMARY = new Color(0x1F4E79);
+    public static final Color BG = new Color(0xF5F7FA);
+    public static final Font FONT = new Font("微软雅黑", Font.PLAIN, 14);
+    public static final Font FONT_BOLD = new Font("微软雅黑", Font.BOLD, 14);
+    public static final Font TITLE = new Font("微软雅黑", Font.BOLD, 22);
+
+    private UiTheme() {
+    }
+
+    public static void apply() {
+        UIManager.put("Label.font", FONT);
+        UIManager.put("Button.font", FONT);
+        UIManager.put("TextField.font", FONT);
+        UIManager.put("PasswordField.font", FONT);
+        UIManager.put("ComboBox.font", FONT);
+        UIManager.put("Table.font", FONT);
+        UIManager.put("TableHeader.font", FONT_BOLD);
+        UIManager.put("TabbedPane.font", FONT);
+        UIManager.put("Spinner.font", FONT);
+        UIManager.put("OptionPane.messageFont", FONT);
+        UIManager.put("OptionPane.buttonFont", FONT);
+        UIManager.put("TitledBorder.font", FONT_BOLD);
+    }
+
+    public static JButton primaryButton(String text) {
+        JButton b = new JButton(text);
+        b.setBackground(PRIMARY);
+        b.setForeground(Color.WHITE);
+        b.setFocusPainted(false);
+        b.setFont(FONT_BOLD);
+        return b;
+    }
+
+    /** 只读表格模型（所有模块统一，编辑走弹窗/按钮，避免误改单元格） */
+    public static DefaultTableModel readOnlyModel(String... columns) {
+        return new DefaultTableModel(columns, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+    }
+
+    public static JTable table(DefaultTableModel model) {
+        JTable t = new JTable(model);
+        t.setRowHeight(26);
+        t.setAutoCreateRowSorter(true);
+        t.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        t.setFillsViewportHeight(true);
+        t.getTableHeader().setReorderingAllowed(false);
+        return t;
+    }
+
+    /** 用查询结果刷新表格（值统一经 display() 转成适合展示的字符串） */
+    public static void fill(DefaultTableModel model, List<Object[]> rows) {
+        model.setRowCount(0);
+        for (Object[] row : rows) {
+            Object[] cells = new Object[row.length];
+            for (int i = 0; i < row.length; i++) {
+                cells[i] = display(row[i]);
+            }
+            model.addRow(cells);
+        }
+    }
+
+    public static Object display(Object v) {
+        if (v == null) return "";
+        if (v instanceof Time t) return time(t);
+        if (v instanceof Timestamp ts) {
+            String s = ts.toString();
+            return s.length() >= 19 ? s.substring(0, 19) : s;
+        }
+        return String.valueOf(v);
+    }
+
+    public static String time(Object v) {
+        if (v == null) return "";
+        String s = v.toString();
+        return s.length() >= 5 ? s.substring(0, 5) : s;
+    }
+
+    public static String weekday(int day) {
+        return switch (day) {
+            case 1 -> "周一";
+            case 2 -> "周二";
+            case 3 -> "周三";
+            case 4 -> "周四";
+            case 5 -> "周五";
+            case 6 -> "周六";
+            case 7 -> "周日";
+            default -> "周" + day;
+        };
+    }
+
+    public static void info(Component parent, String msg) {
+        JOptionPane.showMessageDialog(parent, msg, "提示", JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    public static void error(Component parent, String msg) {
+        JOptionPane.showMessageDialog(parent, msg, "操作失败", JOptionPane.ERROR_MESSAGE);
+    }
+}
