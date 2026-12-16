@@ -34,6 +34,8 @@ public final class DBUtil {
         CHECK_MESSAGES.put("chk_timeslot_time", "结束时间必须晚于开始时间");
         CHECK_MESSAGES.put("chk_course_credits", "学分必须大于 0");
         CHECK_MESSAGES.put("chk_course_capacity", "容量必须大于 0");
+        CHECK_MESSAGES.put("chk_course_type", "课程类型只能是 REQUIRED（必修）或 ELECTIVE（选修）");
+        CHECK_MESSAGES.put("chk_enroll_window_time", "选课结束时间必须晚于开始时间");
         CHECK_MESSAGES.put("chk_classroom_capacity", "座位数必须大于 0");
         CHECK_MESSAGES.put("chk_student_id_format", "学号必须是 10 位数字");
         CHECK_MESSAGES.put("chk_enrollment_score", "成绩必须在 0—100 之间");

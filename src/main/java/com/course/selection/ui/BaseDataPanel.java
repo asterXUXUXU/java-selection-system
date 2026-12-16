@@ -35,10 +35,10 @@ public class BaseDataPanel extends JPanel {
                 true));
 
         tabs.addTab("课程", new CrudPanel(
-                "SELECT course_id, name, credits, capacity, teacher_id, dept_id FROM course ORDER BY course_id",
-                new String[]{"课程编号", "课程名称", "学分", "容量", "主讲教师编号", "开课院系编号"},
-                "INSERT INTO course (name, credits, capacity, teacher_id, dept_id) VALUES (?, ?, ?, ?, ?)",
-                "UPDATE course SET name = ?, credits = ?, capacity = ?, teacher_id = ?, dept_id = ? WHERE course_id = ?",
+                "SELECT course_id, name, credits, capacity, teacher_id, dept_id, course_type, term FROM course ORDER BY course_id",
+                new String[]{"课程编号", "课程名称", "学分", "容量", "主讲教师编号", "开课院系编号", "课程类型(REQUIRED/ELECTIVE)", "开课学期"},
+                "INSERT INTO course (name, credits, capacity, teacher_id, dept_id, course_type, term) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "UPDATE course SET name = ?, credits = ?, capacity = ?, teacher_id = ?, dept_id = ?, course_type = ?, term = ? WHERE course_id = ?",
                 "DELETE FROM course WHERE course_id = ?",
                 true));
 

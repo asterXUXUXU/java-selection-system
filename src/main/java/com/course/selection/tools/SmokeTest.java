@@ -12,11 +12,13 @@ import com.course.selection.service.AuthService;
 
 import java.math.BigDecimal;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.util.List;
 
 /**
- * 无界面自检程序：按六个模块依次调用 DAO 与存储过程，验证：
- * 登录与角色、基础数据约束与触发器、排课三类冲突、选课五类报错、退课递补、成绩 CHECK、统计视图。
+ * 无界面自检程序：按七个模块依次调用 DAO 与存储过程，验证：
+ * 登录与角色、基础数据约束与触发器、排课三类冲突与排课申请、选课五类报错、退课递补、
+ * 必修/选修与选课开放时间、学期上课任务、成绩 CHECK、统计视图。
  * 运行前请确保演示库是刚初始化过的（自检会改动数据，跑完可重跑 sql/10-dev-database.sql 还原）。
  */
 public class SmokeTest {
@@ -41,6 +43,9 @@ public class SmokeTest {
         check("基础数据-院系 3 个", count("SELECT COUNT(*) FROM dept") == 3);
         check("基础数据-学生 12 人", count("SELECT COUNT(*) FROM student") == 12);
         check("基础数据-课程 8 门", count("SELECT COUNT(*) FROM course") == 8);
+        check("基础数据-必修 4 门 / 选修 4 门",
+                count("SELECT COUNT(*) FROM course WHERE course_type='REQUIRED'") == 4
+                        && count("SELECT COUNT(*) FROM course WHERE course_type='ELECTIVE'") == 4);
         check("基础数据-排课 8 条", count("SELECT COUNT(*) FROM schedule") == 8);
         check("基础数据-选课 18 条", count("SELECT COUNT(*) FROM enrollment WHERE status='enrolled'") == 18);
 
@@ -128,7 +133,7 @@ public class SmokeTest {
         expectDbError("选课-已选过", () -> EnrollDao.enroll("2025000001", 3), "已选过");
         expectDbError("选课-课程已满", () -> EnrollDao.enroll("2025000004", 1), "课程已满");
         expectDbError("选课-时间冲突", () -> EnrollDao.enroll("2025000003", 2), "时间冲突");
-        expectDbError("选课-先修课未通过", () -> EnrollDao.enroll("2025000004", 7), "先修课未通过");
+        expectDbError("选课-先修课未通过", () -> EnrollDao.enroll("2025000004", 8), "先修课未通过");
         expectDbError("选课-课程不存在", () -> EnrollDao.enroll("2025000001", 9999), "课程不存在");
         expectDbError("候补-已选过不能候补", () -> EnrollDao.waitlist("2025000001", 1, 1), "已选过");
         expectDbError("退课-没有可退记录", () -> EnrollDao.drop("2025000002", 2), "没有可退");
@@ -155,6 +160,75 @@ public class SmokeTest {
         check("候补队列-查询有数据", !EnrollDao.allWaitlist().isEmpty());
         check("我的选课-2025000001 有 3 条", EnrollDao.myEnrollments("2025000001").size() == 3);
 
+        // ---------- 4.5 选课开放时间 / 必修与选修 / 学期上课任务 ----------
+        Object[] win = EnrollDao.currentWindow();
+        check("选课时间-演示窗口存在且当前开放中",
+                win != null && "2026-2027-1".equals(String.valueOf(win[0]))
+                        && ((Number) win[4]).intValue() == 1);
+        check("选课时间-窗口列表 1 条", EnrollDao.windows().size() == 1);
+        check("学期任务-学期列表包含 2026-2027-1",
+                EnrollDao.terms().stream().anyMatch(t -> "2026-2027-1".equals(String.valueOf(t[0]))));
+        List<Object[]> tasks0001 = EnrollDao.semesterTasks("2025000001", "2026-2027-1");
+        int req0001 = 0, elec0001 = 0, enrolled0001 = 0;
+        for (Object[] r : tasks0001) {
+            if ("REQUIRED".equals(String.valueOf(r[2]))) req0001++;
+            if ("ELECTIVE".equals(String.valueOf(r[2]))) elec0001++;
+            if ("enrolled".equals(String.valueOf(r[6]))) enrolled0001++;
+        }
+        check("学期任务-2025000001 共 8 门（必修 4 / 选修 4 / 已选 3）",
+                tasks0001.size() == 8 && req0001 == 4 && elec0001 == 4 && enrolled0001 == 3);
+
+        // 必修课不检查容量：把课程 2（数据结构，必修）容量临时压到已满的 4 人，再选仍应成功
+        Db.update("UPDATE course SET capacity = 4 WHERE course_id = 2");
+        EnrollDao.enroll("2025000004", 2);
+        check("必修课-容量已满仍可选上（不设名额竞争）",
+                count("SELECT COUNT(*) FROM enrollment WHERE student_id='2025000004' AND course_id=2 AND status='enrolled'") == 1);
+        EnrollDao.drop("2025000004", 2);
+        Db.update("UPDATE course SET capacity = 40 WHERE course_id = 2");
+        check("必修课-退课后已选人数还原为 4",
+                count("SELECT enrolled_count FROM course_stats WHERE course_id=2") == 4);
+        expectDbError("必修课-加入候补被拒（无需候补）",
+                () -> EnrollDao.waitlist("2025000004", 2, 1), "必修课无需候补");
+
+        // 确认本学期必修课：2025000012 本学期 4 门必修全部未选，逐门 sp_enroll 应全部成功
+        List<Object[]> tasks0012 = EnrollDao.semesterTasks("2025000012", "2026-2027-1");
+        int pendingReq = 0;
+        for (Object[] r : tasks0012) {
+            if ("REQUIRED".equals(String.valueOf(r[2]))) {
+                if ("none".equals(String.valueOf(r[6]))) pendingReq++;
+                EnrollDao.enroll("2025000012", ((Number) r[0]).intValue());
+            }
+        }
+        check("学期任务-2025000012 确认必修课后 4 门全部已选",
+                pendingReq == 4
+                        && count("SELECT COUNT(*) FROM enrollment WHERE student_id='2025000012' AND status='enrolled'") == 4);
+        for (Object[] r : tasks0012) {
+            if ("REQUIRED".equals(String.valueOf(r[2]))) {
+                EnrollDao.drop("2025000012", ((Number) r[0]).intValue());
+            }
+        }
+        check("学期任务-2025000012 退课后恢复 0 门已选",
+                count("SELECT COUNT(*) FROM enrollment WHERE student_id='2025000012' AND status='enrolled'") == 0);
+
+        // 关闭选课窗口：选修课选课/候补被拒，必修课仍可选
+        Timestamp winStart = toTimestamp(win[1]);
+        Timestamp winEnd = toTimestamp(win[2]);
+        String winNote = win[5] == null ? "" : String.valueOf(win[5]);
+        EnrollDao.saveWindow("2026-2027-1", winStart, winEnd, false, "自检：临时关闭选课");
+        check("选课时间-关闭后当前窗口不再开放", ((Number) EnrollDao.currentWindow()[4]).intValue() == 0);
+        expectDbError("选课时间-关闭后选修课选课被拒",
+                () -> EnrollDao.enroll("2025000004", 1), "选课开放时间");
+        expectDbError("选课时间-关闭后选修课候补被拒",
+                () -> EnrollDao.waitlist("2025000004", 4, 1), "选课开放时间");
+        EnrollDao.enroll("2025000004", 3);
+        check("选课时间-关闭后必修课仍可选",
+                count("SELECT COUNT(*) FROM enrollment WHERE student_id='2025000004' AND course_id=3 AND status='enrolled'") == 1);
+        EnrollDao.drop("2025000004", 3);
+        expectDbError("选课时间-结束时间早于开始时间被 CHECK 拒绝",
+                () -> EnrollDao.saveWindow("2026-2027-1", winEnd, winStart, true, "自检：非法时间"), "晚于");
+        EnrollDao.saveWindow("2026-2027-1", winStart, winEnd, true, winNote);
+        check("选课时间-恢复演示窗口后重新开放", ((Number) EnrollDao.currentWindow()[4]).intValue() == 1);
+
         // ---------- 5. 课表与成绩 ----------
         check("课表-2025000001 有 3 条", GradeDao.timetable("2025000001").size() == 3);
         check("成绩单-2025000001 有 3 条", GradeDao.transcript("2025000001").size() == 3);
@@ -177,6 +251,12 @@ public class SmokeTest {
         System.out.println();
         System.out.println("========== 自检结果：通过 " + pass + " 项，失败 " + fail + " 项 ==========");
         System.exit(fail == 0 ? 0 : 1);
+    }
+
+    private static Timestamp toTimestamp(Object v) {
+        if (v instanceof Timestamp ts) return ts;
+        if (v instanceof java.time.LocalDateTime ldt) return Timestamp.valueOf(ldt);
+        return Timestamp.valueOf(String.valueOf(v).replace('T', ' '));
     }
 
     private static long count(String sql) throws SQLException {

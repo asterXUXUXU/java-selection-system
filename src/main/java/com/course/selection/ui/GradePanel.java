@@ -1,6 +1,7 @@
 package com.course.selection.ui;
 
 import com.course.selection.dao.GradeDao;
+import com.course.selection.dao.ScheduleDao;
 import com.course.selection.db.DBUtil;
 import com.course.selection.model.User;
 
@@ -22,7 +23,9 @@ import java.util.List;
 
 /**
  * 模块 5：课表与成绩。
- * 学生看“我的课表”“我的成绩/GPA”；管理员/教师多一个“成绩录入”页签，
+ * 学生看“我的课表”（周课表方框网格：行=时间段、列=星期，蓝框必修 / 橙框选修）与“我的成绩/GPA”；
+ * 教师看“我的授课课表”与“成绩录入（我的课程）”；
+ * 管理员可查任意学生课表/成绩单，并多一个“成绩录入”页签。
  * 成绩直接 UPDATE enrollment，0—100 由 CHECK 约束 chk_enrollment_score 兜底。
  */
 public class GradePanel extends JPanel {
@@ -31,11 +34,12 @@ public class GradePanel extends JPanel {
         setBackground(UiTheme.BG);
         JTabbedPane tabs = new JTabbedPane();
         if (user.isTeacher()) {
-            // 教师：只看自己主讲课程的成绩录入（下拉里只有本人的课）
+            // 教师：只看本人授课课表与本人主讲课程的成绩录入
+            tabs.addTab("我的授课课表", new TeacherTimetableTab(Integer.valueOf(user.refId())));
             tabs.addTab("成绩录入（我的课程）", new ScoreEntryTab(Integer.valueOf(user.refId())));
         } else {
-            tabs.addTab("我的课表", new TimetableTab(user));
-            tabs.addTab("我的成绩 / GPA", new TranscriptTab(user));
+            tabs.addTab(user.isStudent() ? "我的课表" : "学生课表", new TimetableTab(user));
+            tabs.addTab(user.isStudent() ? "我的成绩 / GPA" : "学生成绩 / GPA", new TranscriptTab(user));
             if (user.isAdmin()) {
                 tabs.addTab("成绩录入", new ScoreEntryTab(null));
             }
@@ -43,12 +47,11 @@ public class GradePanel extends JPanel {
         add(tabs, BorderLayout.CENTER);
     }
 
-    /** 我的课表：查视图 v_student_timetable，按星期、开始时间排序 */
+    /** 学生课表：查视图 v_student_timetable，用方框网格按“星期 × 时间段”展示 */
     static class TimetableTab extends JPanel {
-        private final DefaultTableModel model = UiTheme.readOnlyModel(
-                "星期", "开始", "结束", "课程编号", "课程名称", "教师", "教室");
-        private final JTable table = UiTheme.table(model);
         private final JTextField studentField = new JTextField(11);
+        private final JPanel gridHolder = new JPanel(new BorderLayout());
+        private final JLabel summary = new JLabel(" ");
 
         TimetableTab(User user) {
             setLayout(new BorderLayout(8, 8));
@@ -62,17 +65,53 @@ public class GradePanel extends JPanel {
             btn.addActionListener(e -> load());
             top.add(btn);
             add(top, BorderLayout.NORTH);
-            add(new JScrollPane(table), BorderLayout.CENTER);
+            add(gridHolder, BorderLayout.CENTER);
+            summary.setBorder(BorderFactory.createEmptyBorder(2, 8, 4, 8));
+            summary.setForeground(java.awt.Color.DARK_GRAY);
+            add(summary, BorderLayout.SOUTH);
             load();
         }
 
         private void load() {
+            String sid = studentField.getText().trim();
             try {
-                List<Object[]> rows = GradeDao.timetable(studentField.getText().trim());
-                for (Object[] r : rows) {
-                    r[0] = UiTheme.weekday(((Number) r[0]).intValue());
-                }
-                UiTheme.fill(model, rows);
+                List<Object[]> rows = GradeDao.timetable(sid);
+                List<Object[]> slots = ScheduleDao.slotOptions();
+                gridHolder.removeAll();
+                gridHolder.add(new TimetableGrid(slots, rows, true), BorderLayout.CENTER);
+                gridHolder.revalidate();
+                gridHolder.repaint();
+                summary.setText("学号 " + sid + " 本学期共 " + rows.size() + " 门课（课表按“星期 × 时间段”方框展示，蓝框=必修，橙框=选修）");
+            } catch (SQLException e) {
+                UiTheme.error(this, DBUtil.friendlyMessage(e));
+            }
+        }
+    }
+
+    /** 教师授课课表：查本人排课（v_schedule_detail），用方框网格展示 */
+    static class TeacherTimetableTab extends JPanel {
+        private final JPanel gridHolder = new JPanel(new BorderLayout());
+        private final JLabel summary = new JLabel(" ");
+
+        TeacherTimetableTab(int teacherId) {
+            setLayout(new BorderLayout(8, 8));
+            setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+            add(gridHolder, BorderLayout.CENTER);
+            summary.setBorder(BorderFactory.createEmptyBorder(2, 8, 4, 8));
+            summary.setForeground(java.awt.Color.DARK_GRAY);
+            add(summary, BorderLayout.SOUTH);
+            load(teacherId);
+        }
+
+        private void load(int teacherId) {
+            try {
+                List<Object[]> rows = GradeDao.teacherTimetable(teacherId);
+                List<Object[]> slots = ScheduleDao.slotOptions();
+                gridHolder.removeAll();
+                gridHolder.add(new TimetableGrid(slots, rows, false), BorderLayout.CENTER);
+                gridHolder.revalidate();
+                gridHolder.repaint();
+                summary.setText("本人共 " + rows.size() + " 条授课排课（课表按“星期 × 时间段”方框展示，蓝框=必修，橙框=选修）");
             } catch (SQLException e) {
                 UiTheme.error(this, DBUtil.friendlyMessage(e));
             }

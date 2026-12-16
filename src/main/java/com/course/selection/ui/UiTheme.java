@@ -120,12 +120,27 @@ public final class UiTheme {
         }
     }
 
+    /**
+     * 读取布尔标记（如 TINYINT(1) 字段或 `is_open = 1 AND ...` 表达式）。
+     * MySQL 驱动对 TINYINT(1) 会返回 Boolean、对表达式返回 Long，不能直接 (Number) 强转。
+     */
+    public static boolean flag(Object v) {
+        if (v == null) return false;
+        if (v instanceof Boolean b) return b;
+        if (v instanceof Number n) return n.intValue() != 0;
+        String s = v.toString().trim();
+        return "1".equals(s) || "true".equalsIgnoreCase(s) || "是".equals(s);
+    }
+
     public static Object display(Object v) {
         if (v == null) return "";
         if (v instanceof Time t) return time(t);
         if (v instanceof Timestamp ts) {
             String s = ts.toString();
             return s.length() >= 19 ? s.substring(0, 19) : s;
+        }
+        if (v instanceof java.time.LocalDateTime ldt) {
+            return ldt.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
         }
         return String.valueOf(v);
     }

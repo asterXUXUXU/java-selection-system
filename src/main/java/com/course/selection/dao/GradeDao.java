@@ -38,14 +38,33 @@ public final class GradeDao {
                 """, studentId);
     }
 
-    /** 课表：星期、开始、结束、课程编号、课程名称、教师、教室 */
+    /**
+     * 学生课表（查视图 v_student_timetable，供周课表方框网格使用）：
+     * 0 星期, 1 开始, 2 结束, 3 课程编号, 4 课程名称, 5 教师, 6 教室, 7 课程类型（REQUIRED/ELECTIVE）
+     */
     public static List<Object[]> timetable(String studentId) throws SQLException {
         return Db.query("""
-                SELECT day_of_week, start_time, end_time, course_id, course_name, teacher_name, building
+                SELECT day_of_week, start_time, end_time, course_id, course_name,
+                       teacher_name, building, course_type
                 FROM v_student_timetable
                 WHERE student_id = ?
                 ORDER BY day_of_week, start_time, course_id
                 """, studentId);
+    }
+
+    /**
+     * 教师授课课表（查视图 v_schedule_detail + course，只查本人排课）：
+     * 0 星期, 1 开始, 2 结束, 3 课程编号, 4 课程名称, 5 教师, 6 教室, 7 课程类型
+     */
+    public static List<Object[]> teacherTimetable(int teacherId) throws SQLException {
+        return Db.query("""
+                SELECT d.day_of_week, d.start_time, d.end_time, d.course_id, d.course_name,
+                       d.teacher_name, d.building, c.course_type
+                FROM v_schedule_detail d
+                JOIN course c ON c.course_id = d.course_id
+                WHERE d.teacher_id = ?
+                ORDER BY d.day_of_week, d.start_time, d.course_id
+                """, teacherId);
     }
 
     /** 成绩录入的课程下拉：课程编号、课程名称；teacherId 不为空时只列该教师主讲的课程 */

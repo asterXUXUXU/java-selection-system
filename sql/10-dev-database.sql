@@ -1,6 +1,8 @@
 -- ============================================================
 -- 说明：
---      另加一张应用支撑表 app_user 用于登录与角色演示（不属于业务实体）。
+--      另加应用支撑表 app_user（登录账号）、schedule_request（排课申请）、
+--      enroll_window（管理员发布的选课开放时间）；course 表扩展了
+--      course_type（必修/选修）与 term（开课学期）两列用于演示选课规则。
 --   2) 演示数据规模很小（3 院系 / 5 教师 / 12 学生 / 8 课程 / 4 教室 /
 --      6 时间段 / 8 条排课 / 18 条选课 / 3 条候补），便于演示与测试；
 --   3) 存储过程 sp_enroll / sp_drop / sp_waitlist 与视图 v_hot_courses
@@ -89,13 +91,17 @@ CREATE TABLE course (
   capacity   INT           NOT NULL                COMMENT '容量，> 0',
   teacher_id INT           NOT NULL                COMMENT '主讲教师（课程表冗余，决定排课默认授课教师）',
   dept_id    INT           NOT NULL                COMMENT '开课院系',
+  course_type VARCHAR(10)  NOT NULL DEFAULT 'ELECTIVE' COMMENT '课程类型：REQUIRED=必修（无需抢课），ELECTIVE=选修（容量有限需抢课）',
+  term        VARCHAR(20)  NOT NULL DEFAULT '2026-2027-1' COMMENT '开课学期，如 2026-2027-1',
   PRIMARY KEY (course_id),
   KEY idx_course_teacher (teacher_id),
   KEY idx_course_dept (dept_id),
+  KEY idx_course_term (term),
   CONSTRAINT fk_course_teacher FOREIGN KEY (teacher_id) REFERENCES teacher (teacher_id),
   CONSTRAINT fk_course_dept FOREIGN KEY (dept_id) REFERENCES dept (dept_id),
   CONSTRAINT chk_course_credits CHECK (credits > 0),
-  CONSTRAINT chk_course_capacity CHECK (capacity > 0)
+  CONSTRAINT chk_course_capacity CHECK (capacity > 0),
+  CONSTRAINT chk_course_type CHECK (course_type IN ('REQUIRED', 'ELECTIVE'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='课程';
 
 -- ------------------------------------------------------------
@@ -230,6 +236,7 @@ CREATE TABLE course_stats (
 -- ============================================================
 DROP TABLE IF EXISTS app_user;
 DROP TABLE IF EXISTS schedule_request;
+DROP TABLE IF EXISTS enroll_window;
 CREATE TABLE app_user (
   user_id         INT          NOT NULL AUTO_INCREMENT COMMENT '账号编号',
   username        VARCHAR(30)  NOT NULL                COMMENT '登录名',
@@ -269,6 +276,23 @@ CREATE TABLE schedule_request (
   CONSTRAINT chk_req_status CHECK (status IN ('pending', 'approved', 'rejected'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='排课申请单';
 
+-- ============================================================
+-- 应用支撑表：选课开放时间（管理员按学期发布，选修课只能在开放时段内抢）
+-- 每个学期一条，重复发布覆盖更新；必修课不设名额竞争，不受该时间限制。
+-- ============================================================
+CREATE TABLE enroll_window (
+  window_id  INT          NOT NULL AUTO_INCREMENT COMMENT '窗口编号',
+  term       VARCHAR(20)  NOT NULL                COMMENT '学期，如 2026-2027-1',
+  start_time DATETIME     NOT NULL                COMMENT '选课开始时间',
+  end_time   DATETIME     NOT NULL                COMMENT '选课结束时间',
+  is_open    TINYINT(1)   NOT NULL DEFAULT 1      COMMENT '是否发布开放：1=开放 0=关闭',
+  note       VARCHAR(200) NULL                    COMMENT '说明（管理员填写）',
+  updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '发布时间',
+  PRIMARY KEY (window_id),
+  UNIQUE KEY uk_enroll_window_term (term),
+  CONSTRAINT chk_enroll_window_time CHECK (end_time > start_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='选课开放时间（按学期）';
+
 INSERT INTO app_user (username, password_sha256, role, ref_id, display_name) VALUES
   ('admin',   '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9',   'ADMIN',   NULL,       '系统管理员'),
   ('teacher1','8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92', 'TEACHER', '1',        '张伟'),
@@ -302,6 +326,7 @@ DELIMITER ;
 -- ============================================================
 SET FOREIGN_KEY_CHECKS = 0;
 TRUNCATE TABLE schedule_request;
+TRUNCATE TABLE enroll_window;
 TRUNCATE TABLE waitlist; TRUNCATE TABLE prerequisite; TRUNCATE TABLE enrollment;
 TRUNCATE TABLE schedule; TRUNCATE TABLE course_stats; TRUNCATE TABLE course;
 TRUNCATE TABLE timeslot; TRUNCATE TABLE classroom; TRUNCATE TABLE teacher;
@@ -332,16 +357,17 @@ INSERT INTO student (student_id, name, dept_id, grade) VALUES
   ('2025000011', '蒋十一', 3, 2025),
   ('2025000012', '沈十二', 3, 2025);
 
--- 课程容量特意设小：1 号容量 3（演示满员/候补）、6 号容量 2（演示满员递补）
-INSERT INTO course (course_id, name, credits, capacity, teacher_id, dept_id) VALUES
-  (1, '数据库原理',   3.0, 3,  1, 1),
-  (2, '数据结构',     4.0, 40, 2, 1),
-  (3, '操作系统',     3.5, 40, 5, 1),
-  (4, '高等数学',     4.0, 60, 3, 2),
-  (5, '大学英语',     2.0, 30, 4, 3),
-  (6, '计算机网络',   3.0, 2,  2, 1),
-  (7, '软件工程',     2.5, 30, 1, 1),
-  (8, '人工智能导论', 2.0, 30, 2, 1);
+-- 课程类型：选修课容量特意设小（1 号容量 3、6 号容量 2）用于演示抢课/满员/候补；
+-- 必修课无需抢课：不检查容量、不受选课开放时间限制，可直接选或“确认必修课”批量选上。
+INSERT INTO course (course_id, name, credits, capacity, teacher_id, dept_id, course_type, term) VALUES
+  (1, '数据库原理',   3.0, 3,  1, 1, 'ELECTIVE', '2026-2027-1'),
+  (2, '数据结构',     4.0, 40, 2, 1, 'REQUIRED', '2026-2027-1'),
+  (3, '操作系统',     3.5, 40, 5, 1, 'REQUIRED', '2026-2027-1'),
+  (4, '高等数学',     4.0, 60, 3, 2, 'ELECTIVE', '2026-2027-1'),
+  (5, '大学英语',     2.0, 30, 4, 3, 'REQUIRED', '2026-2027-1'),
+  (6, '计算机网络',   3.0, 2,  2, 1, 'ELECTIVE', '2026-2027-1'),
+  (7, '软件工程',     2.5, 30, 1, 1, 'REQUIRED', '2026-2027-1'),
+  (8, '人工智能导论', 2.0, 30, 2, 1, 'ELECTIVE', '2026-2027-1');
 
 INSERT INTO classroom (room_id, building, capacity) VALUES
   (1, '教一-101', 60), (2, '教一-102', 60), (3, '教二-201', 40), (4, '教三-301', 30);
@@ -369,8 +395,8 @@ INSERT INTO schedule (schedule_id, course_id, room_id, slot_id, teacher_id) VALU
   (7, 7, 1, 4, 1),
   (8, 8, 2, 4, 2);
 
--- 先修关系：软件工程(7) 需要 数据库原理(1)；人工智能导论(8) 需要 数据结构(2)
-INSERT INTO prerequisite (course_id, prereq_id) VALUES (7, 1), (8, 2);
+-- 先修关系：人工智能导论(8，选修) 需要 数据结构(2，必修)；必修课之间不设先修，便于“确认必修课”一次选上
+INSERT INTO prerequisite (course_id, prereq_id) VALUES (8, 2);
 
 -- 选课记录（含已录入成绩，用于成绩单/GPA 演示）
 INSERT INTO enrollment (student_id, course_id, enroll_time, status, score) VALUES
@@ -404,6 +430,11 @@ INSERT INTO waitlist (student_id, course_id, join_time, priority) VALUES
 -- 排课申请演示数据：张伟申请给数据库原理加一个周四班次（时段 5 空闲，待管理员审批）
 INSERT INTO schedule_request (course_id, teacher_id, room_id, slot_id, reason, status, created_at) VALUES
   (1, 1, 1, 5, '申请新增周四班次，方便重修学生选课', 'pending', '2026-09-03 10:00:00');
+
+-- 选课开放时间演示数据：2026-2027-1 学期当前处于开放中（2026-09-01 ~ 2027-01-31），
+-- 选修课可在此时段内抢课；管理员可在“选课与候补 → 选课时间发布”里修改或关闭。
+INSERT INTO enroll_window (term, start_time, end_time, is_open, note) VALUES
+  ('2026-2027-1', '2026-09-01 00:00:00', '2027-01-31 23:59:59', 1, '2026-2027 学年第一学期选课（演示：当前开放中）');
 
 -- 统计计数由明细一次性汇总（运行期由存储过程在同一事务内维护）
 UPDATE course_stats cs
@@ -446,6 +477,9 @@ CREATE PROCEDURE sp_enroll(IN p_student CHAR(10), IN p_course INT)
 proc: BEGIN
   DECLARE v_student          CHAR(10)     DEFAULT NULL;
   DECLARE v_capacity         INT          DEFAULT NULL;
+  DECLARE v_course_type      VARCHAR(10)  DEFAULT 'ELECTIVE';
+  DECLARE v_term             VARCHAR(20)  DEFAULT NULL;
+  DECLARE v_window_cnt       INT          DEFAULT 0;
   DECLARE v_enrolled         INT          DEFAULT NULL;
   DECLARE v_enroll_id        BIGINT       DEFAULT NULL;
   DECLARE v_enroll_status    VARCHAR(10)  DEFAULT NULL;
@@ -472,9 +506,9 @@ proc: BEGIN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '学生不存在';
   END IF;
 
-  -- 1) 课程必须存在
+  -- 1) 课程必须存在，同时取出容量、类型（必修/选修）、开课学期
   SET v_found = 1;
-  SELECT capacity INTO v_capacity
+  SELECT capacity, course_type, term INTO v_capacity, v_course_type, v_term
   FROM course WHERE course_id = p_course;
   IF v_found = 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '课程不存在';
@@ -484,11 +518,24 @@ proc: BEGIN
   INSERT IGNORE INTO course_stats (course_id, enrolled_count, waitlist_count)
   VALUES (p_course, 0, 0);
 
-  -- 2) 容量校验（快照读，真正的并发兜底在下面条件更新）
-  SELECT enrolled_count INTO v_enrolled
-  FROM course_stats WHERE course_id = p_course;
-  IF v_enrolled >= v_capacity THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '课程已满';
+  -- 1.5) 只有选修课需要“抢”：必须处于管理员发布的选课开放时间内；
+  --      必修课不设名额竞争，也不受选课时间窗口限制。
+  IF v_course_type = 'ELECTIVE' THEN
+    SELECT COUNT(*) INTO v_window_cnt
+    FROM enroll_window
+    WHERE term = v_term AND is_open = 1
+      AND NOW() BETWEEN start_time AND end_time;
+    IF v_window_cnt = 0 THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = '不在选课开放时间内（选修课需在管理员发布的选课时间内选课）';
+    END IF;
+
+    -- 2) 选修课容量校验（快照读，真正的并发兜底在下面条件更新）
+    SELECT enrolled_count INTO v_enrolled
+    FROM course_stats WHERE course_id = p_course;
+    IF v_enrolled >= v_capacity THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '课程已满';
+    END IF;
   END IF;
 
   -- 3) 已选过校验（已退记录允许重新选课，后面改回 enrolled）
@@ -547,14 +594,21 @@ proc: BEGIN
     WHERE course_id = p_course;
   END IF;
 
-  -- 6) 原子占名额：只有 enrolled_count < capacity 时才能 +1（防超选关键）
-  UPDATE course_stats cs
-  JOIN course c ON c.course_id = cs.course_id
-  SET cs.enrolled_count = cs.enrolled_count + 1
-  WHERE cs.course_id = p_course
-    AND cs.enrolled_count < c.capacity;
-  IF ROW_COUNT() = 0 THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '课程已满';
+  -- 6) 占名额：选修课用条件更新（只有 enrolled_count < capacity 才能 +1，防超选关键）；
+  --    必修课不设容量竞争，直接 +1
+  IF v_course_type = 'ELECTIVE' THEN
+    UPDATE course_stats cs
+    JOIN course c ON c.course_id = cs.course_id
+    SET cs.enrolled_count = cs.enrolled_count + 1
+    WHERE cs.course_id = p_course
+      AND cs.enrolled_count < c.capacity;
+    IF ROW_COUNT() = 0 THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '课程已满';
+    END IF;
+  ELSE
+    UPDATE course_stats
+    SET enrolled_count = enrolled_count + 1
+    WHERE course_id = p_course;
   END IF;
 
   -- 7) 写选课明细：无记录则插入；曾退课则复用原行改回 enrolled
@@ -669,6 +723,9 @@ CREATE PROCEDURE sp_waitlist(IN p_student CHAR(10), IN p_course INT, IN p_priori
 proc: BEGIN
   DECLARE v_student          CHAR(10)     DEFAULT NULL;
   DECLARE v_capacity         INT          DEFAULT NULL;
+  DECLARE v_course_type      VARCHAR(10)  DEFAULT 'ELECTIVE';
+  DECLARE v_term             VARCHAR(20)  DEFAULT NULL;
+  DECLARE v_window_cnt       INT          DEFAULT 0;
   DECLARE v_enroll_status    VARCHAR(10)  DEFAULT NULL;
   DECLARE v_wait_id          BIGINT       DEFAULT NULL;
   DECLARE v_priority         INT          DEFAULT 1;
@@ -702,10 +759,25 @@ proc: BEGIN
   END IF;
 
   SET v_found = 1;
-  SELECT capacity INTO v_capacity
+  SELECT capacity, course_type, term INTO v_capacity, v_course_type, v_term
   FROM course WHERE course_id = p_course;
   IF v_found = 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '课程不存在';
+  END IF;
+
+  -- 必修课无需抢课，不需要候补（直接选课即可）
+  IF v_course_type = 'REQUIRED' THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '必修课无需候补，可直接选课';
+  END IF;
+
+  -- 选修课候补同样必须在选课开放时间内
+  SELECT COUNT(*) INTO v_window_cnt
+  FROM enroll_window
+  WHERE term = v_term AND is_open = 1
+    AND NOW() BETWEEN start_time AND end_time;
+  IF v_window_cnt = 0 THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = '不在选课开放时间内（选修课需在管理员发布的选课时间内选课）';
   END IF;
 
   INSERT IGNORE INTO course_stats (course_id, enrolled_count, waitlist_count)
@@ -785,7 +857,7 @@ JOIN timeslot ts ON ts.slot_id = s.slot_id;
 CREATE OR REPLACE VIEW v_student_timetable AS
 SELECT e.student_id, ts.day_of_week, ts.start_time, ts.end_time,
        c.course_id, c.name AS course_name, t.name AS teacher_name,
-       r.building, r.room_id, ts.slot_id
+       r.building, r.room_id, ts.slot_id, c.course_type
 FROM enrollment e
 JOIN schedule s  ON s.course_id = e.course_id
 JOIN timeslot ts ON ts.slot_id = s.slot_id
@@ -829,8 +901,22 @@ SELECT c.course_id, c.name AS course_name, c.credits, c.capacity,
          WHERE s.course_id = c.course_id) AS schedule_text,
        (SELECT GROUP_CONCAT(p.name ORDER BY p.course_id SEPARATOR '、')
           FROM prerequisite pr JOIN course p ON p.course_id = pr.prereq_id
-         WHERE pr.course_id = c.course_id) AS prereq_text
+         WHERE pr.course_id = c.course_id) AS prereq_text,
+       c.course_type, c.term
 FROM course c
 JOIN course_stats cs ON cs.course_id = c.course_id
 JOIN teacher t ON t.teacher_id = c.teacher_id
 JOIN dept d ON d.dept_id = c.dept_id;
+
+
+-- 学期上课任务：每个学生 × 每门课程（按学期）的应修/可选状态
+-- REQUIRED=必修（培养计划内，无需抢课）；ELECTIVE=选修（需在选课开放时间内抢）
+-- my_status：enrolled=已选 dropped=已退 none=未选；score 为已录入成绩
+CREATE OR REPLACE VIEW v_semester_task AS
+SELECT s.student_id, c.term, c.course_id, c.name AS course_name, c.course_type,
+       c.credits, c.capacity, cs.enrolled_count,
+       COALESCE(e.status, 'none') AS my_status, e.score
+FROM student s
+CROSS JOIN course c
+JOIN course_stats cs ON cs.course_id = c.course_id
+LEFT JOIN enrollment e ON e.student_id = s.student_id AND e.course_id = c.course_id;
