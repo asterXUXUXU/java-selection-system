@@ -1,9 +1,10 @@
 # Java 项目连接配置示例：复制为 src/main/resources/db.local.properties 后填入本机参数
 # 注意：db.local.properties 在 .gitignore 中，口令绝不提交
+# 默认值与 sql/12-create-app-user.sql 创建的本地演示账号一致；改过 MySQL 端口请同步修改 db.port
 db.host=127.0.0.1
 db.port=3306
 db.name=course_selection_dev
 db.user=java_app
-db.password=请填写本机密码
+db.password=JavaApp@2026
 db.useSSL=false
 db.serverTimezone=Asia/Shanghai

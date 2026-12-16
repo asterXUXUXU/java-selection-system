@@ -41,45 +41,57 @@
 
 ## 快速开始
 
-### 1. 初始化演示库（用 root 执行一次，可重复执行）
+按下面 5 步即可从零跑起来。每一步的预期输出、报错排查和 10 分钟演示路线见 [`docs/QUICKSTART.md`](docs/QUICKSTART.md)。
+
+### 1. 初始化演示库并创建应用账号
+
+用 root 执行（可重复执行；重复执行会把演示数据还原到初始状态）：
 
 ```bash
 mysql -h 127.0.0.1 -P 3306 -u root -p --default-character-set=utf8mb4 < sql/10-dev-database.sql
+mysql -h 127.0.0.1 -P 3306 -u root -p --default-character-set=utf8mb4 < sql/12-create-app-user.sql
 ```
 
-脚本会创建 `course_selection_dev` 库、11 张业务表、应用支撑表、触发器、演示数据、存储过程和视图，末尾打印 `demo_data` 自检行（`enrolled=18, waitlisted=3, mismatch_rows=0`）。
+第一条成功时会输出 `demo_data` 自检行：`enrolled=18, waitlisted=3, mismatch_rows=0`；第二条静默成功即可。
+Windows 也可直接运行 `scripts\init-db.cmd`，macOS/Linux 运行 `bash scripts/init-db.sh`（默认端口 3306，其他端口在后面加端口号，如 `scripts\init-db.cmd 3307`）。
 
-### 2. 创建应用账号（最小权限）
+> `java_app` 是本地演示账号，默认密码 `JavaApp@2026`，仅允许本机登录，权限只有增删改查和调用存储过程。
 
-```sql
-CREATE USER IF NOT EXISTS 'java_app'@'127.0.0.1' IDENTIFIED BY '你的应用密码';
-GRANT SELECT, INSERT, UPDATE, DELETE, EXECUTE ON course_selection_dev.* TO 'java_app'@'127.0.0.1';
-```
-
-### 3. 配置本机连接
+### 2. 复制本机连接配置
 
 ```bash
 cp src/main/resources/db.local.properties.example src/main/resources/db.local.properties
-# 修改 db.port / db.username / db.password 为本机实际值（该文件不入 git）
 ```
 
-### 4. 运行
+默认配置已与上一步的账号、密码、端口对应；如果 MySQL 不在 3306 端口，改 `db.port` 即可（该文件不入 git）。
 
-- IDEA：直接运行 `com.course.selection.App`；
-- 命令行：
+### 3. 构建
 
 ```bash
-mvn -o -q -DskipTests compile
-java -cp "target/classes;<mysql-connector-j-8.0.33.jar 的路径>" com.course.selection.App
+mvn -q -DskipTests package
 ```
 
-### 5. 无界面自检
+构建后依赖驱动会复制到 `target/lib/`，命令行运行不再需要手找 jar 路径；离线环境可在 `mvn` 后加 `-o`。
+
+### 4. 无界面自检（可选，先验证环境）
 
 ```bash
-java -cp "target/classes;<mysql-connector-j-8.0.33.jar 的路径>" com.course.selection.tools.SmokeTest
+# Windows
+java -cp "target/classes;target/lib/*" com.course.selection.tools.SmokeTest
+# macOS / Linux 用冒号：java -cp "target/classes:target/lib/*" ...
 ```
 
-会按七个模块依次验证登录、约束、排课三类冲突、排课调整（冲突预检/排除自身/可用时段推荐/周课表矩阵）、排课申请（冲突检测/推荐/撤回/审批/重复审批）、五类选课报错、退课递补、必修/选修与选课开放时间、学期上课任务、成绩 CHECK 与统计视图，共 90 项。自检会改动数据，跑完重跑一次 `sql/10-dev-database.sql` 即可还原演示数据。
+成功时最后一行输出 `自检结果：通过 90 项，失败 0 项`。自检会改动数据，跑完重新执行第 1 步即可还原。
+
+### 5. 启动图形界面
+
+```bash
+# Windows
+java -cp "target/classes;target/lib/*" com.course.selection.App
+```
+
+macOS/Linux 把分号换成冒号；Windows 也可运行 `scripts\run.cmd`，或直接用 IDEA 打开根目录的 `pom.xml` 运行 `com.course.selection.App`。
+登录账号见下方“演示账号”。
 
 ## 演示账号
 
@@ -107,10 +119,16 @@ java-selection-system/
 ├── pom.xml
 ├── README.md
 ├── docs/
+│   ├── QUICKSTART.md                # 手把手运行指南（含每步预期输出、演示路线、常见问题）
 │   └── 01-模块与界面设计.md
 ├── sql/
-│   ├── 10-dev-database.sql          # 演示库：建库建表 + 账号 + 演示数据 + 触发器 + 存储过程 + 视图
-│   └── 11-showcase.sql              # 数据库层展示脚本（表/约束/视图/存储过程/触发器/执行计划/对账）
+│   ├── 10-dev-database.sql          # 演示库：建库建表 + 演示数据 + 触发器 + 存储过程 + 视图
+│   ├── 11-showcase.sql              # 数据库层展示脚本（表/约束/视图/存储过程/触发器/执行计划/对账）
+│   └── 12-create-app-user.sql       # 本地演示账号 java_app（最小权限）
+├── scripts/
+│   ├── init-db.cmd / init-db.sh     # 一键初始化演示库 + 应用账号
+│   ├── run.cmd / run.sh             # 一键构建并启动界面
+│   └── smoke.cmd / smoke.sh         # 一键运行无界面自检
 └── src/main/
     ├── java/com/course/selection/
     │   ├── App.java                 # 入口
@@ -130,4 +148,5 @@ java-selection-system/
 
 ## 配套文档
 
+- `docs/QUICKSTART.md`：手把手运行指南（环境检查、逐步命令与成功标志、10 分钟演示路线、常见问题）
 - `docs/01-模块与界面设计.md`：各模块界面、交互、对应 SQL 与演示脚本
