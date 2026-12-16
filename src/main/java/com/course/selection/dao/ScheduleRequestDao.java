@@ -61,52 +61,33 @@ public final class ScheduleRequestDao {
                 """, teacherId, teacherId, st, st);
     }
 
-    /**
-     * 冲突检测：检查教室、教师、课程在目标时间段是否已被 schedule 占用。
-     * 返回 null 表示无冲突；否则返回具体冲突说明（含冲突课程/教师/教室/时段）。
-     */
+    /** 冲突检测：委托给 ScheduleDao（排课冲突检测只有一份实现），申请场景不存在“排除自身” */
     public static String findConflict(int courseId, int teacherId, int roomId, int slotId) throws SQLException {
-        List<Object[]> rows = Db.query("""
-                SELECT s.room_id, s.teacher_id, s.course_id, c.name, t.name, rm.building,
-                       ts.day_of_week, ts.start_time, ts.end_time
-                FROM schedule s
-                JOIN course c ON c.course_id = s.course_id
-                JOIN teacher t ON t.teacher_id = s.teacher_id
-                JOIN classroom rm ON rm.room_id = s.room_id
-                JOIN timeslot ts ON ts.slot_id = s.slot_id
-                WHERE s.slot_id = ? AND (s.room_id = ? OR s.teacher_id = ? OR s.course_id = ?)
-                ORDER BY s.schedule_id
-                LIMIT 1
-                """, slotId, roomId, teacherId, courseId);
-        if (rows.isEmpty()) return null;
-        Object[] r = rows.get(0);
-        String slotText = slotLabel(((Number) r[6]).intValue(), r[7], r[8]);
-        String occupied = "《" + r[3] + "》" + r[4] + "老师 " + r[5] + " " + slotText;
-        if (((Number) r[0]).intValue() == roomId) {
-            return "教室时间冲突：" + ((String) r[5]) + " 在 " + slotText + " 已有课 " + occupied;
-        }
-        if (((Number) r[1]).intValue() == teacherId) {
-            return "教师时间冲突：" + r[4] + " 老师在 " + slotText + " 已有课 " + occupied;
-        }
-        return "课程时间冲突：《" + r[3] + "》在 " + slotText + " 已有排课（" + r[5] + "）";
+        return ScheduleDao.findConflict(courseId, teacherId, roomId, slotId, null);
     }
 
-    /**
-     * 可用时段推荐：找出该课程（连同其主讲教师）在哪些「教室 + 时间段」组合下没有冲突。
-     * 返回列：0 教室编号, 1 教学楼, 2 时间段编号, 3 星期, 4 开始, 5 结束
-     */
+    /** 可用时段推荐：委托给 ScheduleDao */
     public static List<Object[]> suggestFree(int courseId, int teacherId, int limit) throws SQLException {
-        return Db.query("""
-                SELECT rm.room_id, rm.building, ts.slot_id, ts.day_of_week, ts.start_time, ts.end_time
-                FROM classroom rm CROSS JOIN timeslot ts
-                WHERE NOT EXISTS (
-                    SELECT 1 FROM schedule s
-                    WHERE s.slot_id = ts.slot_id
-                      AND (s.room_id = rm.room_id OR s.teacher_id = ? OR s.course_id = ?)
-                )
-                ORDER BY ts.day_of_week, ts.start_time, rm.room_id
-                LIMIT ?
-                """, teacherId, courseId, limit);
+        return ScheduleDao.suggestFree(courseId, teacherId, null, limit);
+    }
+
+    /** 审批前的冲突预检：按申请单里的课程/教师/教室/时段检查，返回 null 表示当前可通过 */
+    public static String conflictOfRequest(int reqId) throws SQLException {
+        List<Object[]> rows = Db.query(
+                "SELECT course_id, teacher_id, room_id, slot_id FROM schedule_request WHERE req_id = ?", reqId);
+        if (rows.isEmpty()) return "申请不存在";
+        Object[] r = rows.get(0);
+        return ScheduleDao.findConflict(((Number) r[0]).intValue(), ((Number) r[1]).intValue(),
+                ((Number) r[2]).intValue(), ((Number) r[3]).intValue(), null);
+    }
+
+    /** 教师撤回本人的待审批申请（删除申请单）；已处理或非本人则提示失败 */
+    public static void cancel(int reqId, int teacherId) throws SQLException {
+        int n = Db.update("DELETE FROM schedule_request WHERE req_id = ? AND teacher_id = ? AND status = 'pending'",
+                reqId, teacherId);
+        if (n == 0) {
+            throw new SQLException("只能撤回本人「待审批」的申请");
+        }
     }
 
     /** 提交排课申请，状态 pending */

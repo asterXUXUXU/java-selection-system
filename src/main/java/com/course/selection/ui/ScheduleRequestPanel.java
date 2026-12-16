@@ -69,7 +69,7 @@ public class ScheduleRequestPanel extends JPanel {
         courseBox = new JComboBox<>();
         roomBox = new JComboBox<>();
         slotBox = new JComboBox<>();
-        reasonField = new JTextField(16);
+        reasonField = new JTextField(10);
         try {
             courses = ScheduleRequestDao.myCourses(Integer.valueOf(user.refId()));
             rooms = ScheduleRequestDao.rooms();
@@ -98,6 +98,9 @@ public class ScheduleRequestPanel extends JPanel {
         JButton submit = UiTheme.primaryButton("提交申请");
         submit.addActionListener(e -> onSubmit());
         row.add(submit);
+        JButton cancelBtn = new JButton("撤回选中申请");
+        cancelBtn.addActionListener(e -> onCancel());
+        row.add(cancelBtn);
         wrap.add(row, BorderLayout.CENTER);
         return wrap;
     }
@@ -215,6 +218,18 @@ public class ScheduleRequestPanel extends JPanel {
             return;
         }
         int reqId = UiTheme.intAt(model, row, 0);
+        try {
+            // 审批前先做一次冲突预检：把“为什么不能通过”说清楚，避免只看到数据库唯一约束报错
+            String conflict = ScheduleRequestDao.conflictOfRequest(reqId);
+            if (conflict != null) {
+                UiTheme.error(this, "该申请当前无法通过：\n" + conflict
+                        + "\n\n请驳回该申请并让教师改选时间段（可参考「周课表总览」里的空闲格）。");
+                return;
+            }
+        } catch (SQLException ex) {
+            UiTheme.error(this, msg(ex));
+            return;
+        }
         int confirm = JOptionPane.showConfirmDialog(this,
                 "确定通过申请 " + reqId + " 吗？\n通过后会在同一事务内写入正式排课（schedule）。",
                 "审批通过", JOptionPane.YES_NO_OPTION);
@@ -244,6 +259,28 @@ public class ScheduleRequestPanel extends JPanel {
             ScheduleRequestDao.reject(reqId, user.username(), note);
             refresh();
             UiTheme.info(this, "已驳回申请 " + reqId);
+        } catch (SQLException ex) {
+            refresh();
+            UiTheme.error(this, msg(ex));
+        }
+    }
+
+    /** 教师撤回本人待审批的申请（申请单直接删除，不影响正式排课） */
+    private void onCancel() {
+        int row = selectedModelRow();
+        if (row < 0) return;
+        if (!"待审批".equals(String.valueOf(model.getValueAt(row, 6)))) {
+            UiTheme.info(this, "只能撤回「待审批」的申请");
+            return;
+        }
+        int reqId = UiTheme.intAt(model, row, 0);
+        int confirm = JOptionPane.showConfirmDialog(this, "确定撤回申请 " + reqId + " 吗？撤回后该申请不再保留。",
+                "撤回申请", JOptionPane.YES_NO_OPTION);
+        if (confirm != JOptionPane.YES_OPTION) return;
+        try {
+            ScheduleRequestDao.cancel(reqId, Integer.parseInt(user.refId()));
+            refresh();
+            UiTheme.info(this, "已撤回申请 " + reqId);
         } catch (SQLException ex) {
             refresh();
             UiTheme.error(this, msg(ex));

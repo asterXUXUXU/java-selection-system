@@ -66,6 +66,28 @@ public class SmokeTest {
         Db.update("DELETE FROM schedule WHERE course_id = 3 AND room_id = 3 AND slot_id = 1");
         check("排课-删除后恢复 8 条", count("SELECT COUNT(*) FROM schedule") == 8);
 
+        // 排课增强：冲突预检（排除自身）、可用时段推荐、调整排课、删除前已选人数、周课表矩阵
+        check("排课-冲突检测排除自身（原位置不算冲突）", ScheduleDao.findConflict(1, 1, 1, 1, 1) == null);
+        check("排课-冲突检测仍能命中其他排课", ScheduleDao.findConflict(8, 2, 1, 1, 8) != null
+                && ScheduleDao.findConflict(8, 2, 1, 1, 8).contains("教室时间冲突"));
+        List<Object[]> freeSelf = ScheduleDao.suggestFree(1, 1, 1, 10);
+        boolean hasOldPos = false;
+        for (Object[] f : freeSelf) {
+            if (((Number) f[0]).intValue() == 1 && ((Number) f[2]).intValue() == 1) hasOldPos = true;
+        }
+        check("排课-推荐时段排除自身后包含原教室原时段", hasOldPos);
+        check("排课-已选人数统计（课程1 为 3 人）", ScheduleDao.enrolledCount(1) == 3);
+        check("排课-周课表矩阵 8 条", ScheduleDao.timetableRows(null).size() == 8);
+        check("排课-周课表矩阵按教师过滤（张伟 2 条）", ScheduleDao.timetableRows(1).size() == 2);
+        ScheduleDao.update(8, 4, 6, 2);
+        check("排课-调整排课成功（教室4 时段6）",
+                count("SELECT COUNT(*) FROM schedule WHERE schedule_id = 8 AND room_id = 4 AND slot_id = 6") == 1);
+        expectDbError("排课-调整到已占教室被唯一约束拒绝",
+                () -> ScheduleDao.update(8, 1, 1, 2), "教室时间冲突");
+        ScheduleDao.update(8, 2, 4, 2);
+        check("排课-调整后还原（教室2 时段4）",
+                count("SELECT COUNT(*) FROM schedule WHERE schedule_id = 8 AND room_id = 2 AND slot_id = 4") == 1);
+
         // ---------- 3.5 排课申请（教师申请 → 冲突检测/可用时段推荐 → 管理员审批） ----------
         check("排课申请-演示数据 1 条待审批", ScheduleRequestDao.listRequests(null, "pending").size() == 1);
         String conflictMsg = ScheduleRequestDao.findConflict(1, 1, 1, 1);
@@ -80,6 +102,16 @@ public class SmokeTest {
         expectDbError("排课申请-重复审批被拒", () -> ScheduleRequestDao.approve(1, "admin"), "已处理");
         ScheduleRequestDao.apply(1, 1, 1, 2, "自检：冲突审批用例");
         int pendingReqId = (int) count("SELECT MAX(req_id) FROM schedule_request");
+        check("排课申请-审批前冲突预检命中教室冲突",
+                ScheduleRequestDao.conflictOfRequest(pendingReqId) != null
+                        && ScheduleRequestDao.conflictOfRequest(pendingReqId).contains("教室时间冲突"));
+        ScheduleRequestDao.apply(2, 2, 4, 6, "自检：撤回用例");
+        int cancelReqId = (int) count("SELECT MAX(req_id) FROM schedule_request");
+        ScheduleRequestDao.cancel(cancelReqId, 2);
+        check("排课申请-教师撤回待审批申请",
+                count("SELECT COUNT(*) FROM schedule_request WHERE req_id = " + cancelReqId) == 0);
+        expectDbError("排课申请-撤回已处理的申请被拒",
+                () -> ScheduleRequestDao.cancel(cancelReqId, 2), "只能撤回");
         expectDbError("排课申请-审批时冲突被唯一约束拒绝",
                 () -> ScheduleRequestDao.approve(pendingReqId, "admin"), "冲突");
         check("排课申请-审批失败后保持 pending",
