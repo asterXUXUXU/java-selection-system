@@ -94,9 +94,14 @@ public class EnrollPanel extends JPanel {
         top.add(row2);
         add(top, BorderLayout.NORTH);
 
+        // 下方两个页签：学生登录时就是“我”的选课；管理员/教师登录时是上方“学生学号”那一位的选课明细
         JTabbedPane bottomTabs = new JTabbedPane();
-        bottomTabs.addTab("我的选课", new JScrollPane(myTable));
-        bottomTabs.addTab("候补队列", new JScrollPane(waitTable));
+        if (user.isStudent()) {
+            bottomTabs.addTab("我的选课", new JScrollPane(myTable));
+        } else {
+            bottomTabs.addTab("当前学号选课明细", new JScrollPane(myTable));
+        }
+        bottomTabs.addTab("候补队列（全部课程）", new JScrollPane(waitTable));
 
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
                 new JScrollPane(courseTable), bottomTabs);
