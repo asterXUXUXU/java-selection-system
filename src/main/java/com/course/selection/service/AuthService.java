@@ -23,7 +23,7 @@ public final class AuthService {
                         + "WHERE username = ? AND password_sha256 = ?",
                 username.trim(), hash);
         if (rows.isEmpty()) {
-            throw new SQLException("账号或口令不正确");
+            throw new SQLException("账号或密码不正确");
         }
         Object[] r = rows.get(0);
         return new User((Integer) r[0], (String) r[1], (String) r[2], (String) r[3], (String) r[4]);

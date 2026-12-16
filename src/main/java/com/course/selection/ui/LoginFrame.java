@@ -1,6 +1,5 @@
 package com.course.selection.ui;
 
-import com.course.selection.config.AppConfig;
 import com.course.selection.db.DBUtil;
 import com.course.selection.model.User;
 import com.course.selection.service.AuthService;
@@ -20,7 +19,6 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
-import java.awt.Font;
 import java.awt.event.ActionEvent;
 import java.sql.SQLException;
 
@@ -33,7 +31,7 @@ public class LoginFrame extends JFrame {
     public LoginFrame() {
         setTitle("选课与排课管理系统 - 登录");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setSize(520, 460);
+        setSize(460, 320);
         setLocationRelativeTo(null);
         setLayout(new BorderLayout());
         getContentPane().setBackground(UiTheme.BG);
@@ -49,13 +47,9 @@ public class LoginFrame extends JFrame {
         title.setFont(UiTheme.TITLE);
         title.setForeground(UiTheme.PRIMARY);
         title.setAlignmentX(CENTER_ALIGNMENT);
-        JLabel subtitle = new JLabel("Java 综合 · Swing + JDBC + MySQL");
-        subtitle.setFont(UiTheme.FONT);
-        subtitle.setForeground(Color.GRAY);
-        subtitle.setAlignmentX(CENTER_ALIGNMENT);
 
         JPanel userRow = row("账号：", usernameField);
-        JPanel pwdRow = row("口令：", passwordField);
+        JPanel pwdRow = row("密码：", passwordField);
 
         JButton loginButton = UiTheme.primaryButton("登 录");
         loginButton.setAlignmentX(CENTER_ALIGNMENT);
@@ -65,16 +59,7 @@ public class LoginFrame extends JFrame {
         messageLabel.setForeground(new Color(0xC0392B));
         messageLabel.setAlignmentX(CENTER_ALIGNMENT);
 
-        JLabel hint = new JLabel("<html><center>演示账号：admin / admin123（管理员）<br>"
-                + "teacher1 / 123456（教师） · student1 / 123456（学生）</center></html>");
-        hint.setFont(new Font("微软雅黑", Font.PLAIN, 12));
-        hint.setForeground(Color.GRAY);
-        hint.setAlignmentX(CENTER_ALIGNMENT);
-        hint.setHorizontalAlignment(SwingConstants.CENTER);
-
         card.add(title);
-        card.add(Box.createVerticalStrut(6));
-        card.add(subtitle);
         card.add(Box.createVerticalStrut(24));
         card.add(userRow);
         card.add(Box.createVerticalStrut(12));
@@ -83,19 +68,11 @@ public class LoginFrame extends JFrame {
         card.add(loginButton);
         card.add(Box.createVerticalStrut(12));
         card.add(messageLabel);
-        card.add(Box.createVerticalStrut(10));
-        card.add(hint);
 
         JPanel center = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 30));
         center.setBackground(UiTheme.BG);
         center.add(card);
         add(center, BorderLayout.CENTER);
-
-        JLabel dbLabel = new JLabel("数据库：" + AppConfig.dbLabel(), SwingConstants.CENTER);
-        dbLabel.setFont(new Font("微软雅黑", Font.PLAIN, 12));
-        dbLabel.setForeground(Color.GRAY);
-        dbLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, 10, 0));
-        add(dbLabel, BorderLayout.SOUTH);
 
         getRootPane().setDefaultButton(loginButton);
         passwordField.addActionListener(this::onLogin);

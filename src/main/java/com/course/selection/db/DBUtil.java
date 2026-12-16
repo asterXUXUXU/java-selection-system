@@ -78,7 +78,7 @@ public final class DBUtil {
                 // 1216：低权限账号触发外键时的错误码，含义同 1452
                 return "引用的数据不存在（外键约束）：请检查编号是否填写正确";
             case 1045:
-                return "数据库账号或口令错误，请检查 db.local.properties";
+                return "数据库账号或密码错误，请检查 db.local.properties";
             case 1049:
                 return "数据库不存在，请先执行 sql/10-dev-database.sql 初始化演示库";
             case 1366:
