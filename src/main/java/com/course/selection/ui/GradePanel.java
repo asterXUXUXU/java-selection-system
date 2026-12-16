@@ -30,10 +30,15 @@ public class GradePanel extends JPanel {
         setLayout(new BorderLayout());
         setBackground(UiTheme.BG);
         JTabbedPane tabs = new JTabbedPane();
-        tabs.addTab("我的课表", new TimetableTab(user));
-        tabs.addTab("我的成绩 / GPA", new TranscriptTab(user));
-        if (!user.isStudent()) {
-            tabs.addTab("成绩录入", new ScoreEntryTab());
+        if (user.isTeacher()) {
+            // 教师：只看自己主讲课程的成绩录入（下拉里只有本人的课）
+            tabs.addTab("成绩录入（我的课程）", new ScoreEntryTab(Integer.valueOf(user.refId())));
+        } else {
+            tabs.addTab("我的课表", new TimetableTab(user));
+            tabs.addTab("我的成绩 / GPA", new TranscriptTab(user));
+            if (user.isAdmin()) {
+                tabs.addTab("成绩录入", new ScoreEntryTab(null));
+            }
         }
         add(tabs, BorderLayout.CENTER);
     }
@@ -134,8 +139,11 @@ public class GradePanel extends JPanel {
         private final JTextField scoreField = new JTextField(6);
         private final JLabel footer = new JLabel(" ");
         private List<Object[]> courses = List.of();
+        /** 教师角色只列自己主讲的课程；管理员为 null（全部课程） */
+        private final Integer teacherId;
 
-        ScoreEntryTab() {
+        ScoreEntryTab(Integer teacherId) {
+            this.teacherId = teacherId;
             setLayout(new BorderLayout(8, 8));
             setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
             JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT));
@@ -168,7 +176,7 @@ public class GradePanel extends JPanel {
 
         private void loadCourses() {
             try {
-                courses = GradeDao.courseOptions();
+                courses = GradeDao.courseOptions(teacherId);
                 courseBox.removeAllItems();
                 for (Object[] r : courses) {
                     courseBox.addItem(r[0] + " " + r[1]);

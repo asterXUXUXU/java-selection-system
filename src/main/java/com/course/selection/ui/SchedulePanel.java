@@ -2,6 +2,7 @@ package com.course.selection.ui;
 
 import com.course.selection.dao.ScheduleDao;
 import com.course.selection.db.DBUtil;
+import com.course.selection.model.User;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -31,8 +32,12 @@ public class SchedulePanel extends JPanel {
     private final JTable table = UiTheme.table(model);
     private final JTextField searchField = new JTextField(12);
     private final JLabel footer = new JLabel(" ");
+    /** 教师角色只看自己的排课（teacher_id 过滤）；管理员为 null，看全部并可增删 */
+    private final Integer teacherFilter;
 
-    public SchedulePanel() {
+    public SchedulePanel(User user) {
+        this.teacherFilter = user.isTeacher() ? Integer.valueOf(user.refId()) : null;
+        boolean canEdit = user.isAdmin();
         setLayout(new BorderLayout(8, 8));
         setBackground(UiTheme.BG);
         setBorder(BorderFactory.createEmptyBorder(10, 10, 6, 10));
@@ -41,17 +46,20 @@ public class SchedulePanel extends JPanel {
         toolbar.add(new JLabel("筛选（课程/教师/教室）："));
         toolbar.add(searchField);
         JButton searchBtn = new JButton("查询");
-        JButton addBtn = new JButton("新增排课");
-        JButton delBtn = new JButton("删除排课");
         JButton refreshBtn = new JButton("刷新");
         searchBtn.addActionListener(e -> refresh());
         searchField.addActionListener(e -> refresh());
-        addBtn.addActionListener(e -> openAddDialog());
-        delBtn.addActionListener(e -> onDelete());
         refreshBtn.addActionListener(e -> refresh());
         toolbar.add(searchBtn);
-        toolbar.add(addBtn);
-        toolbar.add(delBtn);
+        if (canEdit) {
+            // 只有管理员能排课/删排课；教师只能查看自己的排课
+            JButton addBtn = new JButton("新增排课");
+            JButton delBtn = new JButton("删除排课");
+            addBtn.addActionListener(e -> openAddDialog());
+            delBtn.addActionListener(e -> onDelete());
+            toolbar.add(addBtn);
+            toolbar.add(delBtn);
+        }
         toolbar.add(refreshBtn);
 
         add(toolbar, BorderLayout.NORTH);
@@ -63,12 +71,16 @@ public class SchedulePanel extends JPanel {
 
     public void refresh() {
         try {
-            List<Object[]> rows = ScheduleDao.list(searchField.getText());
+            List<Object[]> rows = ScheduleDao.list(searchField.getText(), teacherFilter);
             for (Object[] r : rows) {
                 r[5] = UiTheme.weekday(((Number) r[5]).intValue());
             }
             UiTheme.fill(model, rows);
-            footer.setText("共 " + rows.size() + " 条排课 · 同一教室 / 同一课程 / 同一教师在同一时间段只能有一条（数据库三条唯一约束）");
+            if (teacherFilter != null) {
+                footer.setText("共 " + rows.size() + " 条我的排课（只读；排课由管理员维护）");
+            } else {
+                footer.setText("共 " + rows.size() + " 条排课 · 同一教室 / 同一课程 / 同一教师在同一时间段只能有一条（数据库三条唯一约束）");
+            }
         } catch (SQLException e) {
             UiTheme.error(this, DBUtil.friendlyMessage(e));
         }

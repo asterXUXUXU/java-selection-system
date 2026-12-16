@@ -48,8 +48,12 @@ public final class GradeDao {
                 """, studentId);
     }
 
-    /** 成绩录入的课程下拉：课程编号、课程名称 */
-    public static List<Object[]> courseOptions() throws SQLException {
-        return Db.query("SELECT course_id, name FROM course ORDER BY course_id");
+    /** 成绩录入的课程下拉：课程编号、课程名称；teacherId 不为空时只列该教师主讲的课程 */
+    public static List<Object[]> courseOptions(Integer teacherId) throws SQLException {
+        return Db.query("""
+                SELECT course_id, name FROM course
+                WHERE (? IS NULL OR teacher_id = ?)
+                ORDER BY course_id
+                """, teacherId, teacherId);
     }
 }
