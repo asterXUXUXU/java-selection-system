@@ -131,7 +131,7 @@ public class SchedulePanel extends JPanel {
                 JOptionPane.YES_NO_OPTION);
         if (confirm != JOptionPane.YES_OPTION) return;
         try {
-            ScheduleDao.delete(((Number) model.getValueAt(modelRow, 0)).intValue());
+            ScheduleDao.delete(UiTheme.intAt(model, modelRow, 0));
             refresh();
             footer.setText("删除排课成功");
         } catch (SQLException ex) {

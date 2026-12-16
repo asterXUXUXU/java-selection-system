@@ -104,6 +104,22 @@ public final class UiTheme {
         }
     }
 
+    /**
+     * 取表格单元格的整数值。
+     * 注意：表格里存的是 display() 转过的字符串（如 "5"），不能直接 (Number) 强转，
+     * 否则会抛 ClassCastException；这里统一用字符串解析，兼容两种类型。
+     */
+    public static int intAt(DefaultTableModel model, int row, int col) {
+        Object v = model.getValueAt(row, col);
+        if (v instanceof Number n) return n.intValue();
+        String s = v == null ? "" : v.toString().trim();
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("第 " + (row + 1) + " 行不是有效的编号：" + s);
+        }
+    }
+
     public static Object display(Object v) {
         if (v == null) return "";
         if (v instanceof Time t) return time(t);

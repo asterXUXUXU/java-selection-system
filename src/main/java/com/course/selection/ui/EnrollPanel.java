@@ -143,7 +143,7 @@ public class EnrollPanel extends JPanel {
         int viewRow = courseTable.getSelectedRow();
         if (viewRow < 0) return null;
         int modelRow = courseTable.convertRowIndexToModel(viewRow);
-        return ((Number) courseModel.getValueAt(modelRow, 0)).intValue();
+        return UiTheme.intAt(courseModel, modelRow, 0);
     }
 
     private String selectedCourseName() {
