@@ -47,6 +47,9 @@ public class EnrollPanel extends JPanel {
     private final JLabel statusLabel = new JLabel(" ");
 
     public EnrollPanel(User user) {
+        // 列宽：上课时间地点内容较长，默认 75px 会被截断成“周1 08:00-…”
+        courseTable.getColumnModel().getColumn(8).setPreferredWidth(170);
+        courseTable.getColumnModel().getColumn(1).setPreferredWidth(110);
         setLayout(new BorderLayout(8, 8));
         setBackground(UiTheme.BG);
         setBorder(BorderFactory.createEmptyBorder(10, 10, 6, 10));

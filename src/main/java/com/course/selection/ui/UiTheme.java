@@ -39,12 +39,36 @@ public final class UiTheme {
         UIManager.put("TitledBorder.font", FONT_BOLD);
     }
 
+    /**
+     * 主按钮（深蓝底白字）。
+     * 注意：Windows 外观下 JButton 会忽略 setBackground，直接把前景设成白色会变成
+     * “白字+浅灰底”导致文字看不见；因此关闭 LAF 自带填充，自己画圆角背景再交给
+     * super.paintComponent 只画文字与图标，保证任何系统外观下都可见。
+     */
     public static JButton primaryButton(String text) {
-        JButton b = new JButton(text);
-        b.setBackground(PRIMARY);
+        JButton b = new JButton(text) {
+            @Override
+            protected void paintComponent(java.awt.Graphics g) {
+                java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
+                        java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                javax.swing.ButtonModel m = getModel();
+                Color fill = m.isPressed() ? new Color(0x173C5E)
+                        : m.isRollover() ? new Color(0x2A639A) : PRIMARY;
+                g2.setColor(fill);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        b.setContentAreaFilled(false);
+        b.setBorderPainted(false);
+        b.setOpaque(false);
         b.setForeground(Color.WHITE);
-        b.setFocusPainted(false);
         b.setFont(FONT_BOLD);
+        b.setFocusPainted(false);
+        b.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+        b.setBorder(javax.swing.BorderFactory.createEmptyBorder(6, 18, 6, 18));
         return b;
     }
 
