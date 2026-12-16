@@ -1,0 +1,4 @@
+# 脚本换行符保持稳定：sh 必须 LF，cmd 用 CRLF
+*.sh text eol=lf
+*.cmd text eol=crlf
+*.sql text eol=lf
